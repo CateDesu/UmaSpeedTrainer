@@ -6,16 +6,16 @@
 > The author has never run this build on Windows. Anti-cheat may detect
 > the DLL injection or import table patching.
 
-A single GUI EXE that carries the speedhack DLL inside it. When you
-click "Inject into game" the EXE writes the DLL to `%TEMP%`, finds
-the running game, and injects it. After that, the Set, OFF, and speed
-picker just write to the same control file the DLL polls.
+A single GUI EXE that carries the speedhack DLL inside it. On startup
+the EXE extracts the DLL to `%TEMP%`. When you click **Inject into
+game** it finds the running game and injects the DLL. After that,
+**Set** and **OFF** write the chosen speed to the control file the DLL
+polls.
 
 ## Get the EXE
 
-GitHub Actions builds `uma_speed_trainer.exe` on every push to `main`.
-Download the latest artifact from the
-[Actions tab](../../actions) of the repo and unzip it.
+Download [`uma_speed_trainer.exe`](https://github.com/CateDesu/UmaSpeedTrainer/releases/latest/download/uma_speed_trainer.exe)
+from the [latest release](https://github.com/CateDesu/UmaSpeedTrainer/releases/latest).
 
 If you would rather build it yourself, see [Build](#build) below.
 

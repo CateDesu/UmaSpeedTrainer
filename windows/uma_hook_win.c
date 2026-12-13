@@ -1,33 +1,6 @@
 /*
- * uma_hook_win.c
- *
- * Windows port of the Uma Musume speedhack. Same idea as the Linux version:
- * intercept the time functions the game uses, scale the result, and let the
- * user toggle the multiplier at runtime through a small control file.
- *
- * What this hooks:
- *   QueryPerformanceCounter   (kernel32)   <- Unity Time.deltaTime and friends
- *   GetTickCount              (kernel32)
- *   GetTickCount64            (kernel32)
- *   timeGetTime               (winmm)
- *
- * How it gets into the game:
- *   Use any DLL injector. I tested injection on Linux+Wine but cannot test
- *   on real Windows from this environment. Bundled inject.py is a minimal
- *   ctypes injector that does the standard
- *   OpenProcess + VirtualAllocEx + WriteProcessMemory + CreateRemoteThread
- *   dance against kernel32.LoadLibraryA.
- *
- * Control file:
- *   %TEMP%\uma-hook.ctrl
- *   Write a single positive float and the hook picks it up within 100 ms.
- *
- * Build (cross compile on Linux with mingw-w64):
- *   x86_64-w64-mingw32-gcc -O2 -shared -o uma_hook.dll uma_hook_win.c \
- *     -Wl,--out-implib,uma_hook.lib -lpsapi
- *
- * Disclaimer: this code has not been validated on real Windows. Treat it
- * as a starting point, not a finished product.
+ * Windows IAT speedhack DLL. Scales QueryPerformanceCounter, GetTickCount,
+ * GetTickCount64, and timeGetTime using the multiplier in %TEMP%\uma-hook.ctrl.
  */
 
 #define WIN32_LEAN_AND_MEAN
@@ -40,14 +13,11 @@
 
 #define POLL_MS 100
 
-/* Real function pointers, resolved before any patching happens. */
 static BOOL      (WINAPI *real_QPC)(LARGE_INTEGER*);
 static ULONGLONG (WINAPI *real_GetTickCount64)(void);
 static DWORD     (WINAPI *real_GetTickCount)(void);
 static DWORD     (WINAPI *real_timeGetTime)(void);
 
-/* Shared state. The critical section is held only for short reads and
- * the rare speed change, so contention should not freeze the game. */
 static CRITICAL_SECTION state_lock;
 static double current_speed = 1.0;
 
@@ -59,8 +29,6 @@ typedef struct {
 static anchor_t a_qpc, a_tick64, a_tick, a_timegt;
 
 static char ctrl_path[MAX_PATH];
-
-/* === Math helpers === */
 
 static LONGLONG scale_value(anchor_t *a, LONGLONG real_val, double speed) {
     if (speed == 1.0 && !a->initialized) return real_val;
@@ -82,8 +50,6 @@ static void reanchor(anchor_t *a, LONGLONG real_now, double old_speed) {
     a->fake_t0 = a->fake_t0 + scaled;
     a->real_t0 = real_now;
 }
-
-/* === Hook functions === */
 
 static BOOL WINAPI my_QPC(LARGE_INTEGER *out) {
     BOOL ok = real_QPC(out);
@@ -118,13 +84,7 @@ static DWORD WINAPI my_timeGetTime(void) {
     return (DWORD)s;
 }
 
-/* === Import Address Table patching ===
- *
- * Instead of trying to overwrite the real function bytes (which is fragile
- * across Windows updates), we walk the PE import tables of every loaded
- * module and swap the IAT entries that point at the real functions for
- * pointers to our hooks. Each module that calls QPC through its imports
- * will now call our version instead. */
+/* Patch loaded module IAT entries instead of inline function bytes to stay resilient across Windows updates. */
 
 static void patch_iat_one(HMODULE mod, const char *dll_name,
                           const char *func_name, void *new_func) {
@@ -175,7 +135,6 @@ static void patch_all_modules(void) {
     for (DWORD i = 0; i < n; i++) {
         char path[MAX_PATH] = {0};
         GetModuleFileNameA(mods[i], path, MAX_PATH);
-        /* Skip our own DLL and the core Windows libraries. */
         if (strstr(path, "uma_hook")) continue;
         if (strstr(path, "\\Windows\\System32\\") ||
             strstr(path, "\\Windows\\SysWOW64\\")) continue;
@@ -185,8 +144,6 @@ static void patch_all_modules(void) {
         patch_iat_one(mods[i], "WINMM.dll",    "timeGetTime",             my_timeGetTime);
     }
 }
-
-/* === Control file poll thread === */
 
 static int read_ctrl_file(double *out) {
     FILE *f = fopen(ctrl_path, "r");
@@ -226,8 +183,6 @@ static DWORD WINAPI poll_thread(LPVOID arg) {
         if (read_ctrl_file(&v)) update_speed_and_reanchor(v);
     }
 }
-
-/* === DllMain === */
 
 BOOL WINAPI DllMain(HINSTANCE inst, DWORD reason, LPVOID reserved) {
     (void)reserved;

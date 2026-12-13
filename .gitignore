@@ -3,6 +3,9 @@ lib64/*.so
 lib/*.so
 *.o
 *.so.dbg
+*.dll
+*.lib
+*.exe
 build/
 dist/
 
@@ -15,6 +18,3 @@ __pycache__/
 .idea/
 *.swp
 .DS_Store
-
-# runtime files
-/tmp/uma-hook.*

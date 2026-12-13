@@ -20,11 +20,11 @@ import sys
 if sys.platform != "win32":
     sys.exit("This script must be run from Windows.")
 
-# Windows API setup
 k32 = ctypes.WinDLL("kernel32", use_last_error=True)
 psapi = ctypes.WinDLL("psapi", use_last_error=True)
 
 PROCESS_ALL_ACCESS = 0x1F0FFF
+PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
 MEM_COMMIT         = 0x1000
 MEM_RESERVE        = 0x2000
 PAGE_READWRITE     = 0x04
@@ -69,7 +69,7 @@ def find_pid(name: str) -> int:
         pid = pids[i]
         if pid == 0:
             continue
-        h = k32.OpenProcess(0x1000, False, pid)  # QUERY_LIMITED_INFORMATION
+        h = k32.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, pid)
         if not h:
             continue
         try:

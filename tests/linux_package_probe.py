@@ -50,7 +50,7 @@ with tempfile.TemporaryDirectory(prefix="uma-package-test-") as temp:
         assert run("--steam-launch", "/bin/bash", "-c", "exit 23").returncode == 23
 
         probe = root / "probe.py"
-        probe.write_text("""import ctypes, json, os, pathlib, sys, time
+        probe.write_text("""import ctypes, json, os, pathlib, sys
 hook = os.environ['LD_PRELOAD'].split(':')[-1]
 assert pathlib.Path(hook).is_file()
 assert '_MEI' not in os.environ.get('LD_LIBRARY_PATH', '')

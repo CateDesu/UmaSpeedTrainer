@@ -1,22 +1,7 @@
 /*
- * uma_speed_trainer.c
- *
- * Windows GUI EXE. Has the speedhack DLL embedded as a resource. When the
- * user clicks "Inject into game" it:
- *   1. writes the embedded DLL to %TEMP%\uma_hook_<our_pid>.dll
- *   2. finds the running UmamusumePrettyDerby.exe
- *   3. injects via OpenProcess + VirtualAllocEx + WriteProcessMemory +
- *      CreateRemoteThread on kernel32!LoadLibraryA
- *
- * The DLL itself polls %TEMP%\uma-hook.ctrl. The ON / OFF buttons in this
- * window just write a number to that file. So you can toggle speed
- * mid-game without touching anything else.
- *
- * Build with mingw (cross compile on Linux, or MSYS2 on Windows):
- *   make
- *
- * Untested on real Windows. The Linux LD_PRELOAD version works at 5x;
- * this one mirrors the same logic.
+ * Windows GUI executable that extracts the embedded uma_hook.dll on startup,
+ * injects it into UmamusumePrettyDerby.exe on request, and writes speed values
+ * to %TEMP%\uma-hook.ctrl.
  */
 
 #define WIN32_LEAN_AND_MEAN
@@ -65,7 +50,6 @@ static double read_speed_from_field(void) {
     return v;
 }
 
-/* Extract the embedded DLL resource to %TEMP%\uma_hook_<our_pid>.dll. */
 static int extract_dll(void) {
     HRSRC res = FindResourceA(NULL, MAKEINTRESOURCEA(DLL_RES_ID), RT_RCDATA);
     if (!res) return 0;
@@ -197,7 +181,6 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                 (HMENU)(intptr_t)ID_STATUS_LBL, NULL, NULL);
             SendMessageA(hStatus, WM_SETFONT, (WPARAM)font, TRUE);
 
-            /* Speed row: [-] [3.00x] [+] */
             HWND lbl = CreateWindowA("STATIC", "Speed:",
                 WS_VISIBLE | WS_CHILD,
                 12, 104, 50, 28, hwnd, NULL, NULL, NULL);
@@ -221,7 +204,6 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                 (HMENU)(intptr_t)ID_SPEED_UP, NULL, NULL);
             SendMessageA(plus, WM_SETFONT, (WPARAM)font, TRUE);
 
-            /* ON / OFF row */
             HWND on = CreateWindowA("BUTTON", "Set",
                 WS_VISIBLE | WS_CHILD | BS_PUSHBUTTON,
                 12, 148, 148, 40, hwnd,

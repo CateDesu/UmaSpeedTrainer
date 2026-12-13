@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# Tiny launcher so you can put one command in a KDE shortcut.
-# Self-locating: finds gui.py next to this script, wherever the repo lives.
+# Launch gui.py from the repo root for desktop shortcuts.
 DIR="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"
 exec python3 "$DIR/gui.py" "$@"

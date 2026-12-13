@@ -124,9 +124,7 @@ def write_speed(value):
 
 def main(args):
     command = args[0]
-    if command == "path":
-        print(runtime_path(args[1]))
-    elif command == "speed":
+    if command == "speed":
         if len(args) == 1:
             print(f"current: {read_speed():g}x")
         else:

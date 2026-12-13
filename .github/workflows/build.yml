@@ -15,14 +15,14 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
-      - name: Build hook and test runtime file security
+      - name: Build hook and run unit tests
         run: |
           make test
           python3 .github/test_prune_release_builds.py
       - name: Check Python and shell syntax
         run: |
-          python3 -m py_compile runtime.py gui.py
-          bash -n launch.sh setspeed.sh watch.sh umagui
+          python3 -m py_compile gui.py launcher.py runtime.py updater.py packaging/linux_entry.py packaging/launch_environment.py packaging/hooks/hook-PyQt6.QtGui.py .github/prune_release_builds.py .github/test_prune_release_builds.py windows/inject.py tests/*.py
+          bash -n launch.sh setspeed.sh watch.sh umagui packaging/build-linux.sh
 
   build:
     runs-on: windows-latest

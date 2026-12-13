@@ -7,11 +7,13 @@ import io
 import json
 import os
 from pathlib import Path
+import sys
 import tempfile
 import unittest
 from unittest.mock import patch
 from urllib.error import HTTPError
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import updater
 
 
@@ -89,3 +91,7 @@ class UpdaterTests(unittest.TestCase):
             with self.assertRaisesRegex(updater.UpdateError, "Another trainer window"):
                 updater.install_update(self.program, self.publish(self.download))
         self.open.assert_not_called()
+
+
+if __name__ == "__main__":
+    unittest.main()

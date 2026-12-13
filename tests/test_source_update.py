@@ -9,6 +9,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import updater
 
 
@@ -241,3 +242,7 @@ with patch.object(Path, "replace", interrupt_after_first_hook):
         self.assertEqual(self.git(self.clone, "rev-parse", "HEAD"), update.commit)
         self.assertEqual((self.clone / "README.md").read_text(), "Incoming change")
         self.git(self.clone, "merge", "--ff-only", newer)
+
+
+if __name__ == "__main__":
+    unittest.main()

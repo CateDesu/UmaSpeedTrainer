@@ -1,35 +1,16 @@
 /*
- * libuma_hook.c: runtime toggleable speedhack LD_PRELOAD for Uma Musume (Proton).
+ * LD_PRELOAD speedhack for Umamusume under Proton.
  *
- * Hooks libc time + sleep symbols. Wine's ntdll.so imports clock_gettime,
- * gettimeofday, time, usleep from glibc with zero inline syscalls (verified
- * via objdump -T on Proton 10/11/Experimental/CachyOS), so QPC and other
- * Windows time APIs inside the Unity game route through here.
+ * Wine's ntdll.so imports libc time and sleep symbols from glibc, so Unity's
+ * QPC calls route through these hooks. Only CLOCK_MONOTONIC_RAW is scaled
+ * because Wine maps RtlQueryPerformanceCounter to it. CLOCK_MONOTONIC stays
+ * real because Wine fsync passes it to kernel FUTEX_WAIT_BITSET absolute
+ * deadlines, which would freeze threads under fake time. CLOCK_BOOTTIME and
+ * CLOCK_REALTIME stay real to avoid server skew, TLS errors, and bad file
+ * timestamps. Unity tolerates QPC advancing faster than GetTickCount64.
  *
- * Speed control: a float in the private runtime directory, polled every 100 ms.
- *
- * IMPORTANT, what we scale and why:
- *
- *   Only CLOCK_MONOTONIC_RAW is scaled. That is the clock Wine's modern
- *   ntdll uses for RtlQueryPerformanceCounter, which is what Unity reads for
- *   Time.deltaTime / realtimeSinceStartup.
- *
- *   CLOCK_MONOTONIC is deliberately left alone. Wine's fsync uses it for
- *   FUTEX_WAIT_BITSET absolute deadlines, and the kernel does not see our
- *   scaling. If we scaled MONOTONIC the kernel would sleep until its
- *   unscaled clock reached a fake future deadline, freezing every Wine
- *   cross-thread synchronization.
- *
- *   CLOCK_BOOTTIME / CLOCK_REALTIME also unscaled (GetTickCount64 / wall
- *   clock, so we do not trip server time skew detection, TLS cert checks,
- *   or break file timestamps).
- *
- *   Side effect: Time.realtimeSinceStartup (QPC) speeds up; GetTickCount64
- *   does not. Unity tolerates the divergence because most game logic reads QPC.
- *
- * Hot path is lockless: speed is stored as bit-cast atomic uint64, anchors
- * are seqlock-protected. Writers (speed changes, anchor init) serialize on
- * write_mutex. Readers (every clock_gettime) never block.
+ * Hot path reads are lockless via an atomic bit-cast double and seqlock
+ * anchors. Writers serialize on write_mutex.
  */
 
 #define _GNU_SOURCE
@@ -39,7 +20,6 @@
 #include <stdatomic.h>
 #include <time.h>
 #include <sys/time.h>
-#include <sys/stat.h>
 #include <dlfcn.h>
 #include <string.h>
 #include <unistd.h>
@@ -68,13 +48,9 @@ static int ctrl_dir_fd = -1;
 
 static pthread_mutex_t log_mutex = PTHREAD_MUTEX_INITIALIZER;
 
-/* --- Lock-free state for the hot path --- */
-
-/* Speed as bit-cast double in an atomic uint64. Aligned 64-bit loads/stores
- * are atomic on x86_64; the bit-cast keeps stdatomic happy. */
 static atomic_uint_least64_t speed_bits;
 
-/* Per-clock anchor with a seqlock. Even seq == stable; odd seq == being written. */
+/* Per-clock seqlock anchor. Even seq is stable and odd seq marks an active write. */
 typedef struct {
     atomic_uint seq;
     atomic_int initialized;
@@ -193,13 +169,11 @@ static inline void ts_add_ns(struct timespec *ts, int64_t ns) {
     }
 }
 
-/* Scale ONLY CLOCK_MONOTONIC_RAW. Touching CLOCK_MONOTONIC breaks Wine fsync
- * absolute futex deadlines (kernel doesn't see our scaling). */
+/* Scale only CLOCK_MONOTONIC_RAW so Wine fsync kernel futex deadlines stay real. */
 static inline int is_scalable(clockid_t c) {
     return c == CLOCK_MONOTONIC_RAW;
 }
 
-/* Snapshot anchor data lock-free via seqlock. Returns initialized flag. */
 static int snapshot_anchor(unsigned ci, struct timespec *real_t0, struct timespec *fake_t0,
                            double *speed, struct timespec *now) {
     anchor_t *a = &anchors[ci];
@@ -262,8 +236,6 @@ static int read_ctrl(double *out) {
     return parse_speed(buf, out);
 }
 
-/* Re-anchor every initialized clock at the current fake-time and swap to the
- * new speed. Holds write_mutex. */
 static void apply_speed_change(double new_speed) {
     pthread_mutex_lock(&write_mutex);
     double cur = load_speed();
@@ -306,7 +278,6 @@ static void maybe_poll_ctrl(void) {
     apply_speed_change(new_speed);
 }
 
-/* Hot path. Lock-free unless we have to initialize a brand-new anchor. */
 static void scale_ts(clockid_t clk, struct timespec *real) {
     if (!is_scalable(clk)) return;
     unsigned ci = (unsigned)clk;
@@ -333,8 +304,6 @@ static void scale_ts(clockid_t clk, struct timespec *real) {
     ts_add_ns(real, scaled);
 }
 
-/* === Hooks === */
-
 int clock_gettime(clockid_t clk, struct timespec *ts) {
     ensure_symbols();
     int r = real_clock_gettime(clk, ts);
@@ -351,7 +320,7 @@ int clock_gettime(clockid_t clk, struct timespec *ts) {
             logf_("[%d/%s] clock_gettime(%s)\n", getpid(), proc_comm, clock_name(clk));
         }
     }
-    if (r == 0) scale_ts(clk, ts);
+    scale_ts(clk, ts);
     errno = saved_errno;
     return r;
 }
@@ -478,8 +447,6 @@ int usleep(useconds_t us) {
     }
     return real_usleep(us);
 }
-
-/* === Init === */
 
 static void read_comm(void) {
     int fd = open("/proc/self/comm", O_RDONLY);
